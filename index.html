@@ -378,6 +378,7 @@ const map = new maplibregl.Map({
   pitch:0, bearing:0, maxPitch:70, attributionControl:{compact:true}
 });
 map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'bottom-right');
+map.addControl(new maplibregl.GeolocateControl({positionOptions:{enableHighAccuracy:true}, trackUserLocation:true, showAccuracyCircle:true}),'bottom-right');
 
 let selected = null, hovered = null, activeCats = new Set(), query = '', listOpen = false;
 
@@ -684,7 +685,7 @@ async function plan(fromName, toName){
       // localisation refusée, ou service d'itinéraire injoignable : on trace depuis l'entrée principale et on propose Google Maps pour venir
       startLL = entree.geometry.coordinates; fromLabel = 'Entrée principale';
       note = pos ? `Vous êtes à environ ${(Math.hypot(...toLocal(pos)) / 1000).toFixed(1).replace('.', ',')} km du CICES. Trajet affiché depuis l'entrée principale. ${extLink('Y aller avec Google Maps →')}`
-                 : `Position non disponible (localisation refusée ou désactivée). Trajet affiché depuis l'entrée principale.`;
+                 : `${POS_MSG[posErr] || POS_MSG.unavailable} Trajet affiché depuis l'entrée principale. ${retryBtn}`;
       if (pos) note = `Itinéraire routier indisponible pour le moment. ` + note;
       }
     }
@@ -702,6 +703,7 @@ async function plan(fromName, toName){
       <button class="btn primary go" id="r-start">${ICON.straight.replace('stroke-width="2.4"','stroke-width="2.4" width="18" height="18"')}Démarrer</button></div>
     <div class="r-more"><button class="lnk" id="r-sim">▶ Simuler le trajet</button>
       <details class="r-det"><summary>${r.steps.length + 1} étapes</summary><ol class="r-steps">${legs(fromLabel, r)}</ol>${extLink()}</details></div>`;
+  out.querySelector('#r-retry')?.addEventListener('click', () => plan(MY_POS, toName));
   out.querySelectorAll('.r-mode button').forEach(b => b.onclick = () => { cityMode = b.dataset.m; plan(fromName, toName); });
   out.querySelector('#r-start').onclick = () => { unlockVoice(); startNav(r, false); };
   out.querySelector('#r-sim').onclick = () => { unlockVoice(); startNav(r, true); };
@@ -717,8 +719,24 @@ function legs(fromName, r){
 const extLink = (txt = "Venir jusqu'au CICES (Google Maps) →") => { const m = DATA.features.find(s => s.properties.id === 'entree').geometry.coordinates;
   return `<a class="r-ext" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${m[1]},${m[0]}&travelmode=driving">${txt}</a>`; };
 const inGrid = ll2 => { const [cx, cy] = toCell(toLocal(ll2)); return cx >= 0 && cy >= 0 && cx < WG.w && cy < WG.h; };
-const getPos = () => new Promise(res => { if (!navigator.geolocation) return res(null);
-  navigator.geolocation.getCurrentPosition(p => res([p.coords.longitude, p.coords.latitude]), () => res(null), {enableHighAccuracy:true, timeout:10000, maximumAge:15000}); });
+// Position actuelle : GPS haute précision, puis repli en précision normale (wifi / réseau) si le GPS ne répond pas
+let lastPos = null, posErr = null;
+const getPos = () => new Promise(res => {
+  if (!window.isSecureContext) { posErr = 'insecure'; return res(null); }
+  if (!navigator.geolocation) { posErr = 'unsupported'; return res(null); }
+  const ok = p => { posErr = null; lastPos = [p.coords.longitude, p.coords.latitude]; res(lastPos); };
+  navigator.geolocation.getCurrentPosition(ok, e => {
+    if (e.code === 1) { posErr = 'denied'; return res(null); }
+    navigator.geolocation.getCurrentPosition(ok, e2 => { posErr = e2.code === 1 ? 'denied' : 'unavailable'; res(null); },
+      {enableHighAccuracy:false, timeout:15000, maximumAge:60000});
+  }, {enableHighAccuracy:true, timeout:12000, maximumAge:5000});
+});
+const POS_MSG = {
+  denied: "Localisation refusée pour ce site. Autorisez-la (iPhone : Réglages › Confidentialité › Service de localisation › Safari ; Android/Chrome : icône à gauche de l'adresse › Autorisations › Position), puis réessayez.",
+  insecure: "La localisation est bloquée sur cette adresse : ouvrez la carte avec son lien https://.",
+  unsupported: "Ce navigateur ne donne pas accès à la localisation.",
+  unavailable: "Position introuvable pour le moment (localisation du téléphone désactivée ou signal faible)."};
+const retryBtn = '<button class="lnk" id="r-retry">↻ Réessayer avec ma position</button>';
 
 // ----- Venir au CICES depuis n'importe où à Dakar : trajet routier OpenStreetMap (serveurs OSRM publics), puis à pied dans la foire -----
 const CITY = {car:{url:'https://routing.openstreetmap.de/routed-car', lbl:'En voiture', verb:'Roulez'},
@@ -791,7 +809,7 @@ function startNav(r, simulate, fromGps){
       const out = dBody.querySelector('#r-out');
       const r2 = !pos ? null : inGrid(pos) ? computeRoute(pos, r.dest) : await cityRoute(pos, r.dest, r.city ? r.city.mode : cityMode);
       if (!r2) {
-        const m = !pos ? 'Activez la localisation pour démarrer le guidage.' : 'Itinéraire indisponible pour le moment, réessayez dans un instant.';
+        const m = !pos ? (POS_MSG[posErr] || POS_MSG.unavailable) : 'Itinéraire indisponible pour le moment, réessayez dans un instant.';
         if (out) { out.querySelector('.note')?.remove(); out.insertAdjacentHTML('afterbegin', `<div class="msg note">${m} En attendant, « Simuler le trajet » montre le déroulé.</div>`); fitRoute(r); }
         return;
       }
