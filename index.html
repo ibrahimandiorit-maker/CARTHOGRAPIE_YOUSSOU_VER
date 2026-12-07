@@ -159,17 +159,22 @@
   .r-det summary::after{content:'';width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px)}
   .r-det[open] summary::after{transform:rotate(-135deg)}
   /* Mode navigation */
-  body.nav .topbar, body.nav .dock, body.nav .card, body.nav .drawer, body.nav .legend, body.nav .tag, body.nav .ctrl .seg{display:none}
+  body.nav .topbar, body.nav .dock, body.nav .card, body.nav .drawer, body.nav .legend, body.nav .tag, body.nav .ctrl, body.nav .maplibregl-ctrl-group{display:none}
+  body.nav .maplibregl-ctrl-attrib{opacity:.6}
   .nav-top{position:absolute;top:16px;left:50%;transform:translateX(-50%);width:min(560px,94vw);z-index:7;background:#0F7A3D;color:#fff;border-radius:18px;box-shadow:0 14px 40px rgba(15,23,42,.3);padding:14px 16px;display:flex;align-items:center;gap:14px}
   .nav-top[hidden],.nav-bot[hidden]{display:none}
   .nav-top svg{width:38px;height:38px;flex:none}
   .nav-top b{display:block;font:800 24px Inter,sans-serif;letter-spacing:-.4px}
   .nav-top span{display:block;font:500 15px Inter,sans-serif;opacity:.95}
-  .nav-bot{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:min(560px,94vw);z-index:7;background:#fff;border-radius:18px;box-shadow:0 14px 40px rgba(15,23,42,.25);padding:12px 12px 12px 18px;display:flex;align-items:center;gap:12px}
+  .nav-top .nt{flex:1;min-width:0}
+  .nav-top small{display:block;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.22);font:600 13px Inter,sans-serif;opacity:.9}
+  .nav-top .mute{flex:none;align-self:flex-start;width:40px;height:40px;border:0;border-radius:12px;background:rgba(255,255,255,.18);color:#fff;display:grid;place-items:center;cursor:pointer}
+  .nav-top .mute svg{width:22px;height:22px}
+  .nav-bot{position:absolute;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(560px,94vw);z-index:7;display:flex}
   .nav-bot .t{flex:1}
   .nav-bot b{font:800 22px Inter,sans-serif;color:#0F7A3D}
   .nav-bot small{display:block;color:var(--muted);font-size:13px}
-  .nav-bot button{height:44px;padding:0 18px;border-radius:12px;border:0;background:#DC2626;color:#fff;font:700 14px Inter,sans-serif;cursor:pointer}
+  .nav-bot button{flex:1;height:54px;padding:0 18px;border-radius:16px;border:0;background:#DC2626;color:#fff;font:700 16px Inter,sans-serif;cursor:pointer;box-shadow:0 12px 30px rgba(220,38,38,.35)}
   .nav-bot .mute{background:#F1F5F9;color:var(--ink);padding:0;width:44px;display:grid;place-items:center}
   .recenter{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:7;height:44px;padding:0 18px;border:0;border-radius:999px;background:#fff;box-shadow:0 8px 24px rgba(15,23,42,.25);font:700 14px Inter,sans-serif;color:#1D4ED8;display:flex;align-items:center;gap:8px;cursor:pointer}
   .recenter[hidden]{display:none}
@@ -266,8 +271,8 @@
   <button data-p="infos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Infos</button>
 </nav>
 
-<div class="nav-top" id="nav-top" hidden><div id="nav-ic"></div><div><b id="nav-dist"></b><span id="nav-txt"></span></div></div>
-<div class="nav-bot" id="nav-bot" hidden><div class="t"><b id="nav-min"></b><small id="nav-rem"></small></div><button id="nav-mute" class="mute" aria-label="Couper la voix"></button><button id="nav-stop">Arrêter</button></div>
+<div class="nav-top" id="nav-top" hidden><div id="nav-ic"></div><div class="nt"><b id="nav-dist"></b><span id="nav-txt"></span><small id="nav-sum"></small></div><button id="nav-mute" class="mute" aria-label="Couper la voix"></button></div>
+<div class="nav-bot" id="nav-bot" hidden><button id="nav-stop">Arrêter la navigation</button></div>
 <button class="recenter" id="nav-recenter" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="#2563EB"><path d="M12 2 20 21 12 16 4 21z"/></svg>Recentrer</button>
 
 <div class="card" id="card" role="dialog" aria-live="polite">
@@ -880,8 +885,7 @@ function navUpdate(q, sim){
   document.getElementById('nav-ic').innerHTML = ICON[arrived ? 'arrive' : next.kind];
   document.getElementById('nav-dist').textContent = arrived ? 'Vous êtes arrivé' : dist < 8 ? 'Maintenant' : `Dans ${fmtM(dist)}`;
   document.getElementById('nav-txt').textContent = arrived ? nav.r.dest.properties.name : next.txt;
-  document.getElementById('nav-min').textContent = arrived ? 'Arrivé' : fmtS(secLeft(nav.r, along));
-  document.getElementById('nav-rem').textContent = arrived ? nav.r.dest.properties.name : `${fmtM(rem)} · arrivée vers ${etaS(secLeft(nav.r, along))}`;
+  document.getElementById('nav-sum').textContent = arrived ? 'Bonne visite !' : `${fmtS(secLeft(nav.r, along))} · ${fmtM(rem)} · arrivée vers ${etaS(secLeft(nav.r, along))}`;
   if (arrived && !nav.done) { nav.done = true; document.getElementById('nav-stop').textContent = 'Terminer'; }
 }
 function stopNav(silent){
@@ -893,10 +897,15 @@ function stopNav(silent){
   if (prev && prev !== base) setView(prev, true);
   document.body.classList.remove('nav');
   document.getElementById('nav-top').hidden = true; document.getElementById('nav-bot').hidden = true;
-  document.getElementById('nav-stop').textContent = 'Arrêter';
+  document.getElementById('nav-stop').textContent = 'Arrêter la navigation';
   if (!silent && current) showRoute(current, true);
 }
-document.getElementById('nav-stop').onclick = () => stopNav(false);
+// Arrêter : on quitte le guidage et on revient à la carte avec la recherche, les filtres et la barre du bas
+document.getElementById('nav-stop').onclick = () => {
+  stopNav(true); clearRoute(); routeTarget = null; openPanel('carte');
+  const q = document.getElementById('q'); q.value = ''; query = ''; listOpen = false; select(null);
+  map.easeTo({...homeCam(), ...VIEWS[base], duration: 900});
+};
 // caméra de navigation : inclinée, tournée vers l'avant, la flèche placée en bas de l'écran
 function navCam(here, duration){
   const H = map.getContainer().clientHeight;
@@ -1027,13 +1036,13 @@ function render(){
   });
   // Liste
   const items = DATA.features.filter(f => visible(f) && (f.properties.cat !== 'stand' || query || activeCats.has('stand'))).sort((a,b) => order.indexOf(a.properties.cat) - order.indexOf(b.properties.cat) || a.properties.name.localeCompare(b.properties.name,'fr'));
-  const L = document.getElementById('list'); L.hidden = !(listOpen || query) || (selected && !query);
+  const L = document.getElementById('list'); L.hidden = !(listOpen || query) || !!selected;
   L.innerHTML = items.length ? items.slice(0, 80).map(f => {
     const c = CATS[f.properties.cat], p = f.properties;
     const sub = [c.label, p.surface && p.surface !== '—' ? p.surface : null].filter(Boolean).join(' · ');
     return `<div class="item ${selected===f?'sel':''}" data-id="${p.id}"><div class="ic" style="background:${c.color}1f"><span style="background:${c.color}"></span></div><div><b>${p.name}</b><small>${sub}</small></div></div>`;
   }).join('') : '<div class="empty">Aucun lieu ne correspond à votre recherche.</div>';
-  document.querySelectorAll('.item').forEach(el => el.onclick = () => { listOpen = false; select(DATA.features.find(f => f.properties.id === el.dataset.id)); });
+  document.querySelectorAll('.item').forEach(el => el.onclick = () => { listOpen = false; document.getElementById('q').blur(); select(DATA.features.find(f => f.properties.id === el.dataset.id)); });
   // Carte
   if (map.getLayer('blocks')) {
     const ids = polys.filter(f => visible(f) && f.properties.cat !== 'stand').map(f => f.properties.id);
@@ -1047,6 +1056,8 @@ function render(){
   toggleLabels();
 }
 render();
+// toucher de nouveau la recherche rouvre la liste des résultats
+document.getElementById('q').addEventListener('focus', () => { if (query && selected) select(null); });
 document.getElementById('q').addEventListener('input', e => {
   query = e.target.value.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); if (query && selected) select(null); render();
 });
