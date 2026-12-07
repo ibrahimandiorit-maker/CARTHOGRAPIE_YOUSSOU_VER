@@ -851,6 +851,16 @@ function refreshDir(){
   } else nav.badT = 0;
 }
 
+// ----- Écran toujours allumé pendant le guidage (Wake Lock ; sinon le téléphone se met en veille et le GPS s'arrête) -----
+let wakeLock = null;
+async function keepAwake(){
+  if (!nav || nav.sim || wakeLock || !('wakeLock' in navigator) || document.hidden) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch (_) {}
+}
+function releaseAwake(){ if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
+// le verrou saute quand on quitte l'onglet : on le reprend au retour si le guidage est toujours actif
+document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+
 // ----- Navigation : la carte s'incline, tourne dans le sens de la marche et suit la flèche bleue -----
 let nav = null;
 function startNav(r, simulate, fromGps){
@@ -870,6 +880,7 @@ function startNav(r, simulate, fromGps){
     return;
   }
   document.body.classList.add('nav');
+  setTimeout(keepAwake, 0);
   document.getElementById('nav-top').hidden = false; document.getElementById('nav-bot').hidden = false;
   const prevView = base;
   if (base === 'plan') setView('3d', true);          // le plan vu de haut ne tourne pas : on passe en 3D pour marcher
@@ -946,7 +957,7 @@ function navUpdate(q, sim, gps){
 function stopNav(silent){
   if (!nav) return;
   clearInterval(nav.timer); if (nav.watch != null) navigator.geolocation.clearWatch(nav.watch);
-  nav.me.remove(); const prev = nav.prevView; nav = null;
+  nav.me.remove(); const prev = nav.prevView; nav = null; releaseAwake();
   if (window.speechSynthesis) speechSynthesis.cancel();
   document.getElementById('nav-recenter').hidden = true; document.getElementById('nav-dir').hidden = true;
   if (prev && prev !== base) setView(prev, true);
