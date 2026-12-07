@@ -146,6 +146,9 @@
   .r-sum b{font:800 22px Inter,sans-serif;color:#1D4ED8;letter-spacing:-.4px}
   .r-sum small{display:block;color:#1E40AF;font-size:12.5px}
   .r-acts{display:flex;gap:8px;margin-top:12px}
+  .r-mode{display:flex;gap:6px;margin-top:10px}
+  .r-mode button{flex:1;height:34px;border:1px solid var(--line);border-radius:10px;background:#fff;font:600 13px Inter,sans-serif;color:var(--muted);cursor:pointer}
+  .r-mode button.on{background:var(--green);border-color:var(--green);color:#fff}
   .r-steps{list-style:none;margin:12px 0 0;padding:0}
   .r-steps li{display:flex;gap:10px;align-items:center;padding:8px 2px;border-bottom:1px solid #F1F5F9;font-size:13.5px}
   .r-steps li svg{width:20px;height:20px;flex:none;color:#1D4ED8}
@@ -233,7 +236,7 @@
     <img class="w-logo" src="assets/dakargo-logo.jpg" alt="DakarGo">
     <p class="w-kicker">34ᵉ édition · CICES, Dakar</p>
     <h1 id="w-title">Foire internationale de Dakar</h1>
-    <p class="w-sub">Le plan interactif de la FIDAK : pavillons, stands, entrées, parkings et itinéraire à pied jusqu'à votre stand.</p>
+    <p class="w-sub">Le plan interactif de la FIDAK : pavillons, stands, entrées, parkings et guidage en temps réel depuis n'importe où à Dakar jusqu'à votre stand.</p>
     <ul class="w-feat"><li>Plan illustré</li><li>Recherche de stands</li><li>Guidage pas à pas</li></ul>
     <button class="w-go" id="w-go">Entrer dans la foire<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     
@@ -356,9 +359,9 @@ const map = new maplibregl.Map({
       sat:{type:'raster',tileSize:256,maxzoom:19,
         tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
         attribution:'Imagerie © Esri, Maxar, Earthstar Geographics'},
-      plan:{type:'raster',tileSize:256,maxzoom:20,
-        tiles:['https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png','https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png'],
-        attribution:'© OpenStreetMap contributors © CARTO'},
+      plan:{type:'raster',tileSize:256,maxzoom:19,
+        tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
+        attribution:'Plan des rues © Esri, HERE, Garmin, © OpenStreetMap · Itinéraires © OSRM / OpenStreetMap'},
       sol:{type:'image',url:SOL,coordinates:[ll(-HALF,HALF),ll(HALF,HALF),ll(HALF,-HALF),ll(-HALF,-HALF)]},
       plan25:{type:'image',url:P25,coordinates:P25C.map(([x,y]) => ll(x,y))},
       fidak:{type:'geojson',data:{type:'FeatureCollection',features:polys}}
@@ -566,6 +569,7 @@ const ICON = {
   slright:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 20v-6l7-7M11 7h6v6"/></svg>',
   uturn:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20V9a4 4 0 0 1 8 0v4M13 9l4 4 4-4"/></svg>',
   door:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/></svg>',
+  round:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="4"/><path d="M12 14v7M15 7l4-4M19 7V3h-4"/></svg>',
   arrive:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>'
 };
 const placeNames = () => DATA.features.filter(f => f.properties.cat !== 'stand' || f.properties.pav === 'pav-orange').map(f => f.properties.name);
@@ -576,7 +580,7 @@ const eta = m => { const d = new Date(Date.now() + m / NAV_SPEED * 1000); return
 
 function clearRoute(){
   map.getSource('route') && map.getSource('route').setData({type:'FeatureCollection', features:[]});
-  routeMarkers.forEach(m => m.remove()); routeMarkers = []; clearInterval(dashTimer); dashTimer = null; current = null;
+  routeMarkers.forEach(m => m.remove()); routeMarkers = []; clearInterval(dashTimer); dashTimer = null; current = null; streets(false);
 }
 function pinAt(lnglat, color, txt){
   const el = document.createElement('div'); el.className = 'pin'; el.style.background = color; el.innerHTML = `<span>${txt}</span>`;
@@ -624,7 +628,7 @@ function locate(r, q){       // position projetée sur le trajet : distance parc
   return best;
 }
 function showRoute(r, fit = true){
-  clearRoute(); current = r;
+  clearRoute(); current = r; streets(!!r.city);
   map.getSource('route').setData({type:'Feature', geometry:{type:'LineString', coordinates:r.ll}});
   pinAt(r.ll[0], '#16A34A', 'A'); pinAt(r.ll[r.ll.length - 1], '#DC2626', 'B');
   let k = 0; dashTimer = setInterval(() => map.setPaintProperty('route-dash', 'line-dasharray', DASH[k++ % DASH.length]), 70);
@@ -645,7 +649,7 @@ function fitRoute(r){
 function planner(dest){
   document.getElementById('drawer').classList.remove('compact');
   if (dest) routeTarget = dest;
-  dTitle.textContent = 'Itinéraire à pied';
+  dTitle.textContent = 'Itinéraire';
   dBody.innerHTML = `<div class="planner">
       <label class="fld"><span class="a"></span><input id="r-from" list="r-list" placeholder="Départ" value="${routeStart}"></label>
       <button class="swap" id="r-swap" aria-label="Inverser départ et arrivée"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg></button>
@@ -667,31 +671,38 @@ async function plan(fromName, toName){
   document.getElementById('drawer').classList.remove('compact');
   if (!dest) { out.innerHTML = '<div class="msg">Choisissez une arrivée dans la liste (pavillon, stand, entrée, service).</div>'; return; }
   routeTarget = dest; routeStart = fromName;
-  let startLL, fromLabel = fromName, note = '';
+  let startLL, fromLabel = fromName, note = '', r = null, city = false;
   if (fromName.trim().toLowerCase() === MY_POS.toLowerCase()) {
     out.innerHTML = '<div class="msg">Recherche de votre position…</div>';
     const pos = await getPos();
     const entree = DATA.features.find(s => s.properties.id === 'entree');
     if (pos && inGrid(pos)) { startLL = pos; fromLabel = 'Ma position'; }
     else {
-      // hors du site (ou localisation refusée) : on trace depuis l'entrée principale et on propose Google Maps pour venir
+      // hors du site : trajet routier depuis la position jusqu'au CICES, puis à pied jusqu'à la destination
+      if (pos) { city = true; out.innerHTML = '<div class="msg">Calcul du trajet depuis votre position…</div>'; r = await cityRoute(pos, dest); fromLabel = 'Ma position'; }
+      if (!r) {
+      // localisation refusée, ou service d'itinéraire injoignable : on trace depuis l'entrée principale et on propose Google Maps pour venir
       startLL = entree.geometry.coordinates; fromLabel = 'Entrée principale';
       note = pos ? `Vous êtes à environ ${(Math.hypot(...toLocal(pos)) / 1000).toFixed(1).replace('.', ',')} km du CICES. Trajet affiché depuis l'entrée principale. ${extLink('Y aller avec Google Maps →')}`
                  : `Position non disponible (localisation refusée ou désactivée). Trajet affiché depuis l'entrée principale.`;
+      if (pos) note = `Itinéraire routier indisponible pour le moment. ` + note;
+      }
     }
   } else {
     const s = byName(fromName); if (!s) { out.innerHTML = '<div class="msg">Choisissez un départ dans la liste, ou « Ma position ».</div>'; return; }
     startLL = s.properties.center || s.geometry.coordinates;
   }
-  const r = computeRoute(startLL, dest);
+  if (!r) r = computeRoute(startLL, dest);
   if (!r) { clearRoute(); out.innerHTML = '<div class="msg">Aucun chemin praticable trouvé entre ces deux points.</div>'; return; }
   showRoute(r, false);
   document.getElementById('drawer').classList.add('compact');
   out.innerHTML = `${note ? `<div class="msg note">${note}</div>` : ''}<div class="r-trip"><span class="a"></span><span class="nm">${fromLabel}</span><span class="to">→</span><span class="b"></span><span class="nm">${dest.properties.name}</span><button id="r-edit">Modifier</button></div>
-    <div class="r-sum"><div class="t"><b>${fmtMin(r.total)}</b><small>${fmtM(r.total)} à pied · arrivée vers ${eta(r.total)}</small></div>
+    ${city ? `<div class="r-mode">${Object.entries(CITY).map(([k, v]) => `<button data-m="${k}" class="${k === cityMode ? 'on' : ''}">${v.lbl}</button>`).join('')}</div>` : ''}
+    <div class="r-sum"><div class="t"><b>${fmtS(secLeft(r, 0))}</b><small>${tripTxt(r)} · arrivée vers ${etaS(secLeft(r, 0))}</small></div>
       <button class="btn primary go" id="r-start">${ICON.straight.replace('stroke-width="2.4"','stroke-width="2.4" width="18" height="18"')}Démarrer</button></div>
     <div class="r-more"><button class="lnk" id="r-sim">▶ Simuler le trajet</button>
       <details class="r-det"><summary>${r.steps.length + 1} étapes</summary><ol class="r-steps">${legs(fromLabel, r)}</ol>${extLink()}</details></div>`;
+  out.querySelectorAll('.r-mode button').forEach(b => b.onclick = () => { cityMode = b.dataset.m; plan(fromName, toName); });
   out.querySelector('#r-start').onclick = () => { unlockVoice(); startNav(r, false); };
   out.querySelector('#r-sim').onclick = () => { unlockVoice(); startNav(r, true); };
   out.querySelector('#r-edit').onclick = () => { document.getElementById('drawer').classList.remove('compact'); fitRoute(r); };
@@ -709,6 +720,50 @@ const inGrid = ll2 => { const [cx, cy] = toCell(toLocal(ll2)); return cx >= 0 &&
 const getPos = () => new Promise(res => { if (!navigator.geolocation) return res(null);
   navigator.geolocation.getCurrentPosition(p => res([p.coords.longitude, p.coords.latitude]), () => res(null), {enableHighAccuracy:true, timeout:10000, maximumAge:15000}); });
 
+// ----- Venir au CICES depuis n'importe où à Dakar : trajet routier OpenStreetMap (serveurs OSRM publics), puis à pied dans la foire -----
+const CITY = {car:{url:'https://routing.openstreetmap.de/routed-car', lbl:'En voiture', verb:'Roulez'},
+              foot:{url:'https://routing.openstreetmap.de/routed-foot', lbl:'À pied', verb:'Marchez'}};
+let cityMode = 'car';
+const SIDE = {left:'à gauche', right:'à droite', 'slight left':'légèrement à gauche', 'slight right':'légèrement à droite', 'sharp left':'franchement à gauche', 'sharp right':'franchement à droite'};
+const KIND = m => !m || m === 'straight' ? 'straight' : m === 'uturn' ? 'uturn' : /slight/.test(m) ? (/left/.test(m) ? 'slleft' : 'slright') : /left/.test(m) ? 'left' : 'right';
+function osrmStep(st){
+  const m = st.maneuver, t = m.type, mod = m.modifier, on = st.name ? ` sur ${st.name}` : '';
+  if (['depart', 'arrive', 'new name', 'exit roundabout', 'exit rotary', 'notification'].includes(t)) return null;
+  if (/roundabout|rotary/.test(t)) return {kind:'round', txt: m.exit ? `Au rond-point, prenez la ${m.exit === 1 ? '1re' : m.exit + 'e'} sortie${on}` : `Traversez le rond-point${on}`};
+  if (mod === 'uturn') return {kind:'uturn', txt:`Faites demi-tour${on}`};
+  if (!mod || mod === 'straight') return t === 'continue' ? null : {kind:'straight', txt:`Continuez tout droit${on}`};
+  const verb = t === 'fork' ? 'Restez' : t === 'on ramp' ? 'Prenez la bretelle' : t === 'off ramp' ? 'Sortez' : t === 'merge' ? 'Insérez-vous' : t === 'continue' ? 'Continuez' : 'Tournez';
+  return {kind:KIND(mod), txt:`${verb} ${SIDE[mod] || ''}${on}`.replace(/\s+/g, ' ')};
+}
+async function cityRoute(fromLL, dest, mode = cityMode){
+  const E = DATA.features.find(s => s.properties.id === 'entree').geometry.coordinates;
+  const walk = computeRoute(E, dest); if (!walk) return null;
+  let d;
+  try { d = await (await fetch(`${CITY[mode].url}/route/v1/driving/${fromLL[0]},${fromLL[1]};${E[0]},${E[1]}?overview=full&geometries=geojson&steps=true`)).json(); }
+  catch (_) { return null; }
+  if (!d || d.code !== 'Ok' || !d.routes || !d.routes[0]) return null;
+  const R = d.routes[0], C = R.geometry.coordinates.map(toLocal);
+  const cum = [0]; for (let i = 1; i < C.length; i++) cum.push(cum[i - 1] + Math.hypot(C[i][0] - C[i-1][0], C[i][1] - C[i-1][1]));
+  const roadLen = cum[cum.length - 1], last = C[C.length - 1];
+  const len = roadLen + Math.hypot(walk.P[0][0] - last[0], walk.P[0][1] - last[1]);   // jusqu'à l'entrée
+  const k = roadLen / (R.distance || 1); let acc = 0;
+  const steps = [];
+  R.legs[0].steps.forEach(st => { const x = osrmStep(st); if (x) steps.push({at: acc * k, ...x}); acc += st.distance; });
+  steps.push({at: len, kind:'door', txt: mode === 'car' ? 'Arrivée au CICES : garez-vous et continuez à pied' : 'Arrivée au CICES : entrée principale'});
+  walk.steps.forEach(s => { if (!(s.kind === 'door' && s.at < 25)) steps.push({...s, at: s.at + len}); });
+  const P = C.concat(walk.P);
+  return {P, cum: cum.concat(walk.cum.map(v => v + len)), total: len + walk.total, steps, dest, ll: P.map(([x, y]) => ll(x, y)),
+          city: {len, dur: R.duration, mode}};
+}
+// temps restant (s) : partie route au rythme calculé par OSRM, partie foire à pied
+const secLeft = (r, along) => !r.city ? Math.max(0, r.total - along) / NAV_SPEED
+  : Math.max(0, r.city.len - along) / (r.city.len || 1) * r.city.dur + Math.max(0, Math.min(r.total - along, r.total - r.city.len)) / NAV_SPEED;
+const fmtS = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${String(Math.round(s % 3600 / 60)).padStart(2, '0')}`;
+const etaS = s => new Date(Date.now() + s * 1000).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
+const tripTxt = r => r.city ? `${fmtM(r.city.len)} ${r.city.mode === 'car' ? 'en voiture' : 'à pied'} + ${fmtM(r.total - r.city.len)} dans la foire` : `${fmtM(r.total)} à pied`;
+// fond de carte des rues (masqué d'habitude) : affiché quand le trajet part de la ville
+function streets(on){ map.getLayer('plan') && map.setLayoutProperty('plan', 'visibility', on && base !== 'sat' ? 'visible' : 'none'); }
+
 // ----- Voix (synthèse vocale du téléphone, en français) -----
 let voiceOn = true;
 const frVoice = () => (window.speechSynthesis ? speechSynthesis.getVoices() : []).find(v => /^fr/i.test(v.lang));
@@ -719,7 +774,7 @@ function say(txt){
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 const spoken = s => s.kind === 'arrive' ? `Vous êtes arrivé. ${nav.r.dest.properties.name}.` : (s.txt.charAt(0).toLowerCase() + s.txt.slice(1)).replace(' : ', ' ');
-const meters = d => `${Math.max(10, Math.round(d / 10) * 10)} mètres`;
+const meters = d => d >= 1000 ? `${(d / 1000).toFixed(1).replace('.', ',').replace(',0', '')} kilomètres` : `${Math.max(10, Math.round(d / 10) * 10)} mètres`;
 const MUTE_ON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
 const MUTE_OFF = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></svg>';
 document.getElementById('nav-mute').onclick = () => { voiceOn = !voiceOn; if (!voiceOn && window.speechSynthesis) speechSynthesis.cancel();
@@ -732,14 +787,15 @@ function startNav(r, simulate, fromGps){
   stopNav(true);
   if (!simulate && !fromGps) {
     // la navigation réelle part toujours de la position actuelle du visiteur
-    getPos().then(pos => {
+    getPos().then(async pos => {
       const out = dBody.querySelector('#r-out');
-      if (!pos || !inGrid(pos)) {
-        const m = !pos ? 'Activez la localisation pour démarrer le guidage.' : 'Le guidage démarre quand vous êtes sur le site du CICES.';
+      const r2 = !pos ? null : inGrid(pos) ? computeRoute(pos, r.dest) : await cityRoute(pos, r.dest, r.city ? r.city.mode : cityMode);
+      if (!r2) {
+        const m = !pos ? 'Activez la localisation pour démarrer le guidage.' : 'Itinéraire indisponible pour le moment, réessayez dans un instant.';
         if (out) { out.querySelector('.note')?.remove(); out.insertAdjacentHTML('afterbegin', `<div class="msg note">${m} En attendant, « Simuler le trajet » montre le déroulé.</div>`); fitRoute(r); }
         return;
       }
-      const r2 = computeRoute(pos, r.dest); if (r2) { routeStart = MY_POS; startNav(r2, false, true); }
+      routeStart = MY_POS; startNav(r2, false, true);
     });
     return;
   }
@@ -755,10 +811,11 @@ function startNav(r, simulate, fromGps){
   document.getElementById('nav-recenter').hidden = true;
   map.setPadding({top:0, bottom:0, left:0, right:0});
   const first = r.steps[0];
-  say(first && first.kind !== 'arrive' ? `C'est parti. Marchez ${meters(first.at)}, puis ${spoken(first)}.` : `C'est parti. ${r.dest.properties.name} est droit devant.`);
+  say(first && first.kind !== 'arrive' ? `C'est parti. ${r.city && first.at < r.city.len ? CITY[r.city.mode].verb : 'Marchez'} ${meters(first.at)}, puis ${spoken(first)}.` : `C'est parti. ${r.dest.properties.name} est droit devant.`);
   if (simulate) {
     nav.timer = setInterval(() => {
-      nav.along = Math.min(nav.r.total, nav.along + NAV_SPEED * 4 * 0.25);    // simulation accélérée (x4)
+      const v = nav.r.city && nav.along < nav.r.city.len ? nav.r.city.len / nav.r.city.dur * 10 : NAV_SPEED * 4;   // simulation accélérée (x10 sur la route, x4 à pied)
+      nav.along = Math.min(nav.r.total, nav.along + v * 0.25);
       const q = pointAt(nav.r, nav.along); navUpdate(q, true);
       if (nav && nav.along >= nav.r.total) clearInterval(nav.timer);
     }, 250);
@@ -777,12 +834,18 @@ function navUpdate(q, sim){
   if (!nav) return;
   const loc = locate(nav.r, q);
   // écart de plus de 15 m pendant deux mesures : on recalcule le trajet depuis la position actuelle
-  if (!sim && loc.d > 15) { if (++nav.off >= 2) { const r2 = computeRoute(ll(q[0], q[1]), nav.r.dest); if (r2) { nav.r = r2; showRoute(r2, false); nav.off = 0; return navUpdate(q, sim); } } }
+  nav.inCity = !!nav.r.city && (sim ? nav.along : loc.along) < nav.r.city.len - 5;
+  if (!sim && loc.d > (nav.inCity ? 40 : 15)) { if (++nav.off >= 2 && !nav.busy) {
+      const here0 = ll(q[0], q[1]);
+      if (inGrid(here0)) { const r2 = computeRoute(here0, nav.r.dest); if (r2) { nav.r = r2; nav.said = {}; showRoute(r2, false); nav.off = 0; return navUpdate(q, sim); } }
+      else { nav.busy = true;      // hors de la foire : nouveau trajet routier (asynchrone)
+        cityRoute(here0, nav.r.dest, nav.r.city ? nav.r.city.mode : cityMode).then(r2 => { if (!nav) return; nav.busy = false;
+          if (r2) { nav.r = r2; nav.said = {}; nav.off = 0; showRoute(r2, false); say('Nouvel itinéraire.'); } }); } } }
   else nav.off = 0;
   const along = sim ? nav.along : loc.along, rem = Math.max(0, nav.r.total - along);
   const here = ll(q[0], q[1]); nav.me.setLngLat(here);
   // cap = direction du trajet une douzaine de mètres plus loin (0° = nord)
-  const p0 = pointAt(nav.r, along), p1 = pointAt(nav.r, Math.min(nav.r.total, along + 12));
+  const p0 = pointAt(nav.r, along), p1 = pointAt(nav.r, Math.min(nav.r.total, along + (nav.inCity ? 30 : 12)));
   if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 1) nav.hd = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]) * 180 / Math.PI;
   if (nav.hd != null) nav.me.setRotation(nav.hd);
   if (nav.follow) navCam(here, sim ? 240 : 700);
@@ -792,13 +855,15 @@ function navUpdate(q, sim){
   // annonces : à ~40 m, puis au moment du virage, puis à l'arrivée
   const key = k => { if (nav.said[ni + k]) return false; nav.said[ni + k] = 1; return true; };
   if (arrived) { if (key('arr')) say(spoken({kind:'arrive'})); }
-  else if (dist <= 10) { if (key('now')) say(next.kind === 'arrive' ? spoken(next) : spoken(next).charAt(0).toUpperCase() + spoken(next).slice(1) + '.'); }
-  else if (dist <= 45 && dist > 20) { if (key('far')) say(`Dans ${meters(dist)}, ${next.kind === 'arrive' ? 'vous arriverez à destination' : spoken(next)}.`); }
+  const car = nav.inCity && nav.r.city.mode === 'car', NOW = car ? 35 : 10, FAR = car ? [120, 300] : nav.inCity ? [20, 60] : [20, 45];
+  if (arrived) {}
+  else if (dist <= NOW) { if (key('now')) say(next.kind === 'arrive' ? spoken(next) : spoken(next).charAt(0).toUpperCase() + spoken(next).slice(1) + '.'); }
+  else if (dist <= FAR[1] && dist > FAR[0]) { if (key('far')) say(`Dans ${meters(dist)}, ${next.kind === 'arrive' ? 'vous arriverez à destination' : spoken(next)}.`); }
   document.getElementById('nav-ic').innerHTML = ICON[arrived ? 'arrive' : next.kind];
   document.getElementById('nav-dist').textContent = arrived ? 'Vous êtes arrivé' : dist < 8 ? 'Maintenant' : `Dans ${fmtM(dist)}`;
   document.getElementById('nav-txt').textContent = arrived ? nav.r.dest.properties.name : next.txt;
-  document.getElementById('nav-min').textContent = arrived ? 'Arrivé' : fmtMin(rem);
-  document.getElementById('nav-rem').textContent = arrived ? nav.r.dest.properties.name : `${fmtM(rem)} · arrivée vers ${eta(rem)}`;
+  document.getElementById('nav-min').textContent = arrived ? 'Arrivé' : fmtS(secLeft(nav.r, along));
+  document.getElementById('nav-rem').textContent = arrived ? nav.r.dest.properties.name : `${fmtM(rem)} · arrivée vers ${etaS(secLeft(nav.r, along))}`;
   if (arrived && !nav.done) { nav.done = true; document.getElementById('nav-stop').textContent = 'Terminer'; }
 }
 function stopNav(silent){
@@ -817,7 +882,8 @@ document.getElementById('nav-stop').onclick = () => stopNav(false);
 // caméra de navigation : inclinée, tournée vers l'avant, la flèche placée en bas de l'écran
 function navCam(here, duration){
   const H = map.getContainer().clientHeight;
-  const cam = {center: here, bearing: nav.hd ?? map.getBearing(), pitch: 62, zoom: isMobile() ? 19.4 : 19.1, offset: [0, H * 0.24]};
+  const z = nav.inCity ? (nav.r.city.mode === 'car' ? 16.6 : 17.8) : isMobile() ? 19.4 : 19.1;
+  const cam = {center: here, bearing: nav.hd ?? map.getBearing(), pitch: nav.inCity ? 55 : 62, zoom: z, offset: [0, H * 0.24]};
   map.easeTo({...cam, duration: document.hidden ? 0 : duration, easing: t => t});
 }
 // si le visiteur déplace la carte à la main, on arrête de le suivre et on propose « Recentrer »
@@ -841,6 +907,7 @@ function setView(v, instant){
   if (v === 'plan') { map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); }
   else { map.dragRotate.enable(); map.touchZoomRotate.enableRotation(); }
   map.easeTo({...VIEWS[v], duration: instant ? 0 : 800});
+  streets(!!(current && current.city));
   toggleLabels();
 }
 
