@@ -179,6 +179,14 @@
   .recenter{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:7;height:44px;padding:0 18px;border:0;border-radius:999px;background:#fff;box-shadow:0 8px 24px rgba(15,23,42,.25);font:700 14px Inter,sans-serif;color:#1D4ED8;display:flex;align-items:center;gap:8px;cursor:pointer}
   .recenter[hidden]{display:none}
   .me-nav{width:64px;height:64px;filter:drop-shadow(0 4px 8px rgba(15,23,42,.35))}
+  .me-nav .arw{fill:#1A56DB;stroke:#1A56DB;transition:fill .3s,stroke .3s}.me-nav .halo{fill:rgba(37,99,235,.22);transition:fill .3s}
+  .me-nav[data-dir=ok] .arw{fill:#16A34A;stroke:#16A34A}.me-nav[data-dir=ok] .halo{fill:rgba(22,163,74,.22)}
+  .me-nav[data-dir=warn] .arw{fill:#EA580C;stroke:#EA580C}.me-nav[data-dir=warn] .halo{fill:rgba(234,88,12,.25)}
+  .me-nav[data-dir=bad] .arw{fill:#DC2626;stroke:#DC2626}.me-nav[data-dir=bad] .halo{fill:rgba(220,38,38,.28);animation:badpulse 1s ease-in-out infinite}
+  @keyframes badpulse{50%{fill:rgba(220,38,38,.05)}}
+  .nav-dir{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);white-space:nowrap;padding:7px 14px;border-radius:999px;font:700 13.5px Inter,sans-serif;color:#fff;box-shadow:0 8px 22px rgba(15,23,42,.25)}
+  .nav-dir[hidden]{display:none}
+  .nav-dir[data-dir=ok]{background:#16A34A}.nav-dir[data-dir=warn]{background:#EA580C}.nav-dir[data-dir=bad]{background:#DC2626}
   /* Itinéraire ouvert : la carte garde la place (barre du bas, recherche et légende s'effacent) */
   body.routing .topbar, body.routing .dock, body.routing .legend, body.routing .card{display:none}
   body.routing .drawer{bottom:16px}
@@ -271,7 +279,7 @@
   <button data-p="infos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Infos</button>
 </nav>
 
-<div class="nav-top" id="nav-top" hidden><div id="nav-ic"></div><div class="nt"><b id="nav-dist"></b><span id="nav-txt"></span><small id="nav-sum"></small></div><button id="nav-mute" class="mute" aria-label="Couper la voix"></button></div>
+<div class="nav-top" id="nav-top" hidden><div id="nav-ic"></div><div class="nt"><b id="nav-dist"></b><span id="nav-txt"></span><small id="nav-sum"></small></div><div class="nav-dir" id="nav-dir" hidden></div><button id="nav-mute" class="mute" aria-label="Couper la voix"></button></div>
 <div class="nav-bot" id="nav-bot" hidden><button id="nav-stop">Arrêter la navigation</button></div>
 <button class="recenter" id="nav-recenter" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="#2563EB"><path d="M12 2 20 21 12 16 4 21z"/></svg>Recentrer</button>
 
@@ -710,7 +718,7 @@ async function plan(fromName, toName){
       <details class="r-det"><summary>${r.steps.length + 1} étapes</summary><ol class="r-steps">${legs(fromLabel, r)}</ol>${extLink()}</details></div>`;
   out.querySelector('#r-retry')?.addEventListener('click', () => plan(MY_POS, toName));
   out.querySelectorAll('.r-mode button').forEach(b => b.onclick = () => { cityMode = b.dataset.m; plan(fromName, toName); });
-  out.querySelector('#r-start').onclick = () => { unlockVoice(); startNav(r, false); };
+  out.querySelector('#r-start').onclick = () => { startCompass(); unlockVoice(); startNav(r, false); };
   out.querySelector('#r-sim').onclick = () => { unlockVoice(); startNav(r, true); };
   out.querySelector('#r-edit').onclick = () => { document.getElementById('drawer').classList.remove('compact'); fitRoute(r); };
   out.querySelector('.r-det').ontoggle = () => fitRoute(r);
@@ -804,6 +812,45 @@ document.getElementById('nav-mute').onclick = () => { voiceOn = !voiceOn; if (!v
   const b = document.getElementById('nav-mute'); b.innerHTML = voiceOn ? MUTE_ON : MUTE_OFF; b.setAttribute('aria-label', voiceOn ? 'Couper la voix' : 'Activer la voix'); };
 document.getElementById('nav-mute').innerHTML = MUTE_ON;
 
+// ----- Direction réelle du visiteur : cap GPS quand il se déplace, sinon boussole du téléphone -----
+let compassHd = null, compassOn = false, dirT = 0;
+function onOrient(e){
+  const h = e.webkitCompassHeading != null ? e.webkitCompassHeading : (e.absolute && e.alpha != null ? 360 - e.alpha : null);
+  if (h == null || isNaN(h)) return;
+  compassHd = (h + ((screen.orientation && screen.orientation.angle) || window.orientation || 0) + 360) % 360;
+  if (nav && !nav.sim && Date.now() - dirT > 120) refreshDir();
+}
+function startCompass(){
+  if (compassOn) return;
+  const on = () => { compassOn = true; window.addEventListener('deviceorientationabsolute', onOrient); window.addEventListener('deviceorientation', onOrient); };
+  try {
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function')
+      DeviceOrientationEvent.requestPermission().then(r => { if (r === 'granted') on(); }).catch(() => {});
+    else if (window.DeviceOrientationEvent) on();
+  } catch (_) {}
+}
+const angDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+function userHeading(){
+  if (!nav) return null;
+  if (nav.sim) return nav.hd;
+  if (nav.moveHd != null && Date.now() - nav.moveT < 6000) return nav.moveHd;   // en mouvement : cap GPS
+  return compassHd;                                                               // à l'arrêt : boussole
+}
+// la flèche pointe là où va (ou regarde) le visiteur ; sa couleur dit s'il suit la ligne bleue
+function refreshDir(){
+  if (!nav) return; dirT = Date.now();
+  const h = userHeading(), el = nav.me.getElement(), pill = document.getElementById('nav-dir');
+  nav.me.setRotation(h ?? nav.hd ?? 0);
+  if (h == null || nav.hd == null || nav.done) { el.dataset.dir = ''; pill.hidden = true; return; }
+  const d = Math.min(angDiff(h, nav.hd), angDiff(h, nav.hdHere ?? nav.hd)), st = d < 50 ? 'ok' : d < 115 ? 'warn' : 'bad';
+  el.dataset.dir = st; pill.dataset.dir = st; pill.hidden = false;
+  pill.textContent = st === 'ok' ? '✓ Bonne direction' : st === 'warn' ? '↻ Orientez-vous vers la ligne bleue' : '⚠ Mauvaise direction : faites demi-tour';
+  if (st === 'bad' && !nav.sim) {
+    if (!nav.badT) nav.badT = Date.now();
+    else if (Date.now() - nav.badT > 4000 && Date.now() - (nav.badSaid || 0) > 30000) { nav.badSaid = Date.now(); say('Vous allez dans la mauvaise direction. Faites demi-tour.'); }
+  } else nav.badT = 0;
+}
+
 // ----- Navigation : la carte s'incline, tourne dans le sens de la marche et suit la flèche bleue -----
 let nav = null;
 function startNav(r, simulate, fromGps){
@@ -828,7 +875,7 @@ function startNav(r, simulate, fromGps){
   if (base === 'plan') setView('3d', true);          // le plan vu de haut ne tourne pas : on passe en 3D pour marcher
   showRoute(r, false);
   const el = document.createElement('div'); el.className = 'me-nav';
-  el.innerHTML = '<svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="30" fill="rgba(37,99,235,.22)"/><circle cx="32" cy="32" r="21" fill="#fff"/><path d="M32 14 45 46 32 39 19 46z" fill="#1A56DB" stroke="#1A56DB" stroke-width="2" stroke-linejoin="round"/></svg>';
+  el.innerHTML = '<svg viewBox="0 0 64 64" width="64" height="64"><circle class="halo" cx="32" cy="32" r="30"/><circle cx="32" cy="32" r="21" fill="#fff"/><path class="arw" d="M32 14 45 46 32 39 19 46z" stroke-width="2" stroke-linejoin="round"/></svg>';
   nav = {r, sim: simulate, prevView, follow: true, said: {}, hd: null,
     me: new maplibregl.Marker({element: el, rotationAlignment: 'map', pitchAlignment: 'map'}).setLngLat(r.ll[0]).addTo(map), off: 0, along: 0, done: false};
   document.getElementById('nav-recenter').hidden = true;
@@ -843,7 +890,7 @@ function startNav(r, simulate, fromGps){
       if (nav && nav.along >= nav.r.total) clearInterval(nav.timer);
     }, 250);
   } else {
-    nav.watch = navigator.geolocation.watchPosition(p => navUpdate(toLocal([p.coords.longitude, p.coords.latitude]), false),
+    nav.watch = navigator.geolocation.watchPosition(p => navUpdate(toLocal([p.coords.longitude, p.coords.latitude]), false, p.coords),
       () => {}, {enableHighAccuracy:true, maximumAge:1000, timeout:15000});
   }
   navUpdate(nav.r.P[0], simulate);
@@ -853,8 +900,13 @@ function pointAt(r, d){
     return [r.P[i-1][0] + t * (r.P[i][0] - r.P[i-1][0]), r.P[i-1][1] + t * (r.P[i][1] - r.P[i-1][1])]; }
   return r.P[r.P.length - 1];
 }
-function navUpdate(q, sim){
+function navUpdate(q, sim, gps){
   if (!nav) return;
+  if (gps) {   // cap de déplacement : celui du GPS (si on roule / marche vite), sinon calculé entre deux positions distantes de 8 m
+    if (gps.heading != null && !isNaN(gps.heading) && gps.speed > 1.5) { nav.moveHd = gps.heading; nav.moveT = Date.now(); }
+    else if (nav.lastQ && Math.hypot(q[0] - nav.lastQ[0], q[1] - nav.lastQ[1]) > 8) { nav.moveHd = Math.atan2(q[0] - nav.lastQ[0], q[1] - nav.lastQ[1]) * 180 / Math.PI; nav.moveT = Date.now(); }
+    if (!nav.lastQ || Math.hypot(q[0] - nav.lastQ[0], q[1] - nav.lastQ[1]) > 8) nav.lastQ = q;
+  }
   const loc = locate(nav.r, q);
   // écart de plus de 15 m pendant deux mesures : on recalcule le trajet depuis la position actuelle
   nav.inCity = !!nav.r.city && (sim ? nav.along : loc.along) < nav.r.city.len - 5;
@@ -870,7 +922,10 @@ function navUpdate(q, sim){
   // cap = direction du trajet une douzaine de mètres plus loin (0° = nord)
   const p0 = pointAt(nav.r, along), p1 = pointAt(nav.r, Math.min(nav.r.total, along + (nav.inCity ? 30 : 12)));
   if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 1) nav.hd = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]) * 180 / Math.PI;
-  if (nav.hd != null) nav.me.setRotation(nav.hd);
+  // direction de la route là où l'on se trouve (utile juste avant un virage)
+  const b0 = pointAt(nav.r, Math.max(0, along - 10)), b1 = pointAt(nav.r, Math.min(nav.r.total, along + 3));
+  nav.hdHere = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]) > 1 ? Math.atan2(b1[0] - b0[0], b1[1] - b0[1]) * 180 / Math.PI : nav.hd;
+  refreshDir();
   if (nav.follow) navCam(here, sim ? 240 : 700);
   const ni = Math.max(0, nav.r.steps.findIndex(s => s.at > along + 2)), next = nav.r.steps[ni] || nav.r.steps[nav.r.steps.length - 1];
   const dist = Math.max(0, next.at - along);
@@ -893,7 +948,7 @@ function stopNav(silent){
   clearInterval(nav.timer); if (nav.watch != null) navigator.geolocation.clearWatch(nav.watch);
   nav.me.remove(); const prev = nav.prevView; nav = null;
   if (window.speechSynthesis) speechSynthesis.cancel();
-  document.getElementById('nav-recenter').hidden = true;
+  document.getElementById('nav-recenter').hidden = true; document.getElementById('nav-dir').hidden = true;
   if (prev && prev !== base) setView(prev, true);
   document.body.classList.remove('nav');
   document.getElementById('nav-top').hidden = true; document.getElementById('nav-bot').hidden = true;
